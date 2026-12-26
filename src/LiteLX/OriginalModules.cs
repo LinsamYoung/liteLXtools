@@ -79,18 +79,36 @@ namespace LiteLX
             return state + " 已校验 " + entries.Length + " 个原文件，共 " + bytes + " 字节，依赖已内嵌，操作时按需释放。";
         }
 
+        private static int Execute(ProcessStartInfo start)
+        {
+            using (var process = Process.Start(start))
+            {
+                process.WaitForExit();
+                return process.ExitCode;
+            }
+        }
+
+        internal static LogoOperationResult ReadLogo()
+        {
+            return ReadLogo(Execute);
+        }
+
+        internal static LogoOperationResult ReadLogo(Func<ProcessStartInfo, int> execute)
+        {
+            return RunLogo("read", null, execute);
+        }
+
         public static string ApplyLogo(string image)
         {
-            return ApplyLogo(image, delegate(ProcessStartInfo start) {
-                using (var process = Process.Start(start))
-                {
-                    process.WaitForExit();
-                    return process.ExitCode;
-                }
-            });
+            return ApplyLogo(image, Execute);
         }
 
         internal static string ApplyLogo(string image, Func<ProcessStartInfo, int> execute)
+        {
+            return RunLogo(image == null ? "restore" : "save", image, execute).Message;
+        }
+
+        private static LogoOperationResult RunLogo(string action, string image, Func<ProcessStartInfo, int> execute)
         {
             Inspect("LenovoLogo", "操作前校验");
             string operationRoot = Path.GetTempPath();
@@ -110,36 +128,39 @@ namespace LiteLX
                 string executable = Path.Combine(operation, "LogoOperationHost.exe");
                 if (image != null)
                 {
-                    if (new FileInfo(image).Length > 52L * 1024 * 1024) throw new IOException("图片超过 52 MiB。");
+                    if (new FileInfo(image).Length > LogoInstallation.MaxImageBytes) throw new IOException("图片超过 52 MiB。");
                     string copy = Path.Combine(operation, "input.bmp");
                     File.Copy(image, copy, false);
                     LogoInstallation.VerifyFile(image, copy);
                 }
-                LogoInstallation.WriteJson(Path.Combine(operation, "request.json"), new { Action = image == null ? "restore" : "save" });
-                var start = new ProcessStartInfo(executable, "--apply \"" + operation + "\"") {
+                LogoInstallation.WriteJson(Path.Combine(operation, "request.json"), new { Action = action });
+                string command = action == "read" ? "--read" : "--apply";
+                var start = new ProcessStartInfo(executable, command + " \"" + operation + "\"") {
                     WorkingDirectory = operation, UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden
                 };
                 if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) start.Verb = "runas";
                 try
                 {
+                    int exitCode = execute(start);
+                    string resultPath = Path.Combine(operation, "result.json");
+                    if (!File.Exists(resultPath)) throw new IOException("后台执行器未返回结果。");
+                    var result = new JavaScriptSerializer().Deserialize<LogoOperationResult>(File.ReadAllText(resultPath));
+                    if (result == null || String.IsNullOrWhiteSpace(result.Message)) throw new InvalidDataException("后台执行器返回的结果无效。");
+                    if (exitCode != 0 || !result.Success) throw new IOException(result.Message);
+                    if (action == "read")
                     {
-                        int exitCode = execute(start);
-                        string resultPath = Path.Combine(operation, "result.json");
-                        if (!File.Exists(resultPath)) throw new IOException("后台执行器未返回结果。");
-                        var result = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(resultPath));
-                        string message = Convert.ToString(result["Message"]);
-                        if (exitCode != 0 || !Convert.ToBoolean(result["Success"])) throw new IOException(message);
-                        // 同步主窗口使用的预览缓存，缓存失败时仍保留真实保存结果。
-                        try
+                        LogoInstallation.ValidateState(result.State);
+                        if (result.State.Enabled == 1)
                         {
-                            string cached = Path.Combine(Path.GetTempPath(), "mylogo_2560x1600.bmp");
-                            if (image == null) File.Delete(cached);
-                            else File.Copy(Convert.ToString(result["Preview"]), cached, true);
+                            // 仅读取本次操作的固定文件，清理目录后预览仍然有效。
+                            var preview = new FileInfo(Path.Combine(operation, LogoInstallation.PreviewFile));
+                            if (!preview.Exists || preview.Length == 0 || preview.Length > LogoInstallation.MaxImageBytes ||
+                                (preview.Attributes & FileAttributes.ReparsePoint) != 0)
+                                throw new InvalidDataException("后台执行器返回的开机画面文件缺失或无效。");
+                            result.Preview = File.ReadAllBytes(preview.FullName);
                         }
-                        catch (IOException error) { message += "\n预览缓存更新失败 " + error.Message; }
-                        catch (UnauthorizedAccessException error) { message += "\n预览缓存更新失败 " + error.Message; }
-                        return message;
                     }
+                    return result;
                 }
                 catch (Win32Exception error)
                 {

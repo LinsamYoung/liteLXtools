@@ -24,7 +24,9 @@ namespace LiteLX
         private bool closeAfterWork;
         private List<MenuDisplay> menus = new List<MenuDisplay>();
 
-        public ModernWindow()
+        public ModernWindow() : this(OriginalModules.ReadLogo) { }
+
+        internal ModernWindow(Func<LogoOperationResult> readLogo)
         {
             using (var stream = typeof(ModernWindow).Assembly.GetManifestResourceStream("LiteLX.ModernWindow.xaml"))
                 Window = (Window)XamlReader.Load(stream);
@@ -50,21 +52,28 @@ namespace LiteLX
             };
             Window.Closed += delegate { foreach (var item in menus) item.Dispose(); MenuPresentation.ClearCache(); };
             Click("Details", delegate { MessageBox.Show(Window, detail, "操作详情"); });
-            LoadInitialLogo();
+            // 仅正常启动时访问硬件，离线截图入口不启动后台执行器。
+            if (readLogo != null)
+                Window.Loaded += delegate { RunAsync(() => LoadInitialLogo(readLogo)); };
             Click("UploadLogo", delegate {
                 var input = new Microsoft.Win32.OpenFileDialog { Filter = "BMP 图片|*.bmp" };
                 if (input.ShowDialog(Window) != true) return;
                 try { PreviewLogo(input.FileName); }
                 catch (Exception ex) { MessageBox.Show(Window, ex.Message, "图片读取失败"); }
             });
-            Click("CancelLogo", delegate { selectedLogo = null; Get<Image>("LogoPreview").Source = initialLogo; SetStatus("已取消本次图片选择"); });
+            Click("CancelLogo", delegate { selectedLogo = null; ShowLogo(initialLogo); SetStatus("已取消本次图片选择"); });
             Click("SaveLogo", delegate {
                 if (selectedLogo == null) { SetStatus("请先选择要保存的 BMP 图片"); return; }
                 string source = selectedLogo;
                 Run(delegate { return OriginalModules.ApplyLogo(source); }, delegate { initialLogo = Get<Image>("LogoPreview").Source as BitmapSource; selectedLogo = null; });
             });
             Click("RestoreLogo", delegate {
-                Run(delegate { return OriginalModules.ApplyLogo(null); }, value => { selectedLogo = null; LoadInitialLogo(false); SetStatus(value); });
+                Run(delegate { return OriginalModules.ApplyLogo(null); }, delegate {
+                    selectedLogo = null;
+                    initialLogo = null;
+                    Get<TextBlock>("LogoPlaceholder").Text = "当前使用默认开机画面";
+                    ShowLogo(null);
+                });
             });
             Click("ReadFan", delegate { Run(delegate {
                 using (var lease = new HardwareLease()) using (var device = new WmiFanDevice(false))
@@ -87,24 +96,59 @@ namespace LiteLX
 
         public void PreviewLogo(string path)
         {
-            Get<Image>("LogoPreview").Source = LoadBitmap(path);
+            using (var stream = File.OpenRead(path)) ShowLogo(LoadBitmap(stream));
             selectedLogo = path;
             SetStatus("已更新预览，点击确认保存开机画面");
         }
-        private static BitmapSource LoadBitmap(string path)
+        private static BitmapSource LoadBitmap(Stream stream)
         {
-            using (var stream = File.OpenRead(path)) {
-                var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.StreamSource = stream; image.EndInit(); image.Freeze(); return image;
-            }
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
         }
-        private void LoadInitialLogo(bool useCached = true)
+        private void ShowLogo(BitmapSource image)
         {
-            string cached = Path.Combine(Path.GetTempPath(), "mylogo_2560x1600.bmp");
-            initialLogo = null;
-            try { if (useCached && File.Exists(cached)) initialLogo = LoadBitmap(cached); }
-            catch (Exception ex) { detail = ex.Message; }
-            Get<Image>("LogoPreview").Source = initialLogo;
-            SetStatus(initialLogo == null ? "请选择 BMP 图片以预览开机画面" : "预览为上次读取的缓存；选择图片后替换预览");
+            Get<Image>("LogoPreview").Source = image;
+            Get<TextBlock>("LogoPlaceholder").Visibility = image == null ? Visibility.Visible : Visibility.Collapsed;
+        }
+        private async Task<string> LoadInitialLogo(Func<LogoOperationResult> readLogo)
+        {
+            var placeholder = Get<TextBlock>("LogoPlaceholder");
+            placeholder.Text = "正在读取开机画面…";
+            SetStatus(placeholder.Text);
+            Get<FrameworkElement>("Navigation").IsEnabled = Get<FrameworkElement>("LogoPage").IsEnabled = false;
+            try
+            {
+                BitmapSource preview = null;
+                var result = await Task.Run(delegate {
+                    var current = readLogo();
+                    if (current.Preview != null)
+                    {
+                        // 完整解码并冻结后再交给界面线程，避免占用文件或阻塞窗口。
+                        using (var stream = new MemoryStream(current.Preview, false))
+                            preview = LoadBitmap(stream);
+                    }
+                    return current;
+                });
+                Get<TextBlock>("LogoResolution").Text = result.State.Width + " × " + result.State.Height;
+                initialLogo = preview;
+                placeholder.Text = "当前使用默认开机画面";
+                ShowLogo(initialLogo);
+                return result.Message;
+            }
+            catch (Exception error)
+            {
+                placeholder.Text = "开机画面读取失败";
+                return placeholder.Text + "，" + error.Message;
+            }
+            finally
+            {
+                Get<FrameworkElement>("Navigation").IsEnabled = Get<FrameworkElement>("LogoPage").IsEnabled = true;
+            }
         }
 
         private T Get<T>(string name) where T : class { return (T)Window.FindName(name); }

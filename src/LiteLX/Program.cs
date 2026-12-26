@@ -41,7 +41,7 @@ namespace LiteLX
                 else if (args[0] == "--preview" && args.Length >= 2)
                 {
                     var application = new System.Windows.Application();
-                    var window = new ModernWindow();
+                    var window = new ModernWindow(null);
                     var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
                     window.Window.ContentRendered += delegate {
                         if (args.Length > 2) window.Select(new[] { "Logo", "Menu", "Fan" }[Int32.Parse(args[2])]);
@@ -157,7 +157,7 @@ namespace LiteLX
 
         private static bool IsConfirmed(string[] args) { return args.Contains("--execute") && args.Contains("--confirm-hardware"); }
 
-        public const string LogoPlan = "开机画面页已接入无界面的 x86 后台执行器，直接调用已校验的原厂 AIToolAPI 接口。保存和恢复直接修改 EFI 图片及固件设置，完成文件校验和状态回读。写入阶段失败时尝试关闭自定义画面并返回错误。图片按固件尺寸准备为 BMP。编译与模拟测试通过，实机写入和重启显示尚未验收。另提供固件参数读取与离线 BMP 准备。";
+        public const string LogoPlan = "开机画面页启动时读取固件状态，启用自定义画面时从 EFI 分区读取图片。保存和恢复通过 x86 后台执行器调用已校验的原厂 AIToolAPI 接口，直接修改 EFI 图片及固件设置，完成文件校验和状态回读。写入阶段失败时尝试关闭自定义画面并返回错误。图片按固件尺寸准备为 BMP。实机写入和重启显示尚未验收。另提供固件参数读取与离线 BMP 准备。";
         public const string FanPlan = "默认后端为 WMI FullSpeed。本机管理员权限下5秒启停已通过，启动回读True、停止回读False，独立追加查询也为False。旧式 EnergyDrv 验证失败，仅显式加 --energy 时作为诊断选项，记录见 docs/fan-test-result.md。所有后端限定82TF与已核实驱动。正常取消会请求停止并回读，强制终止或内核阻塞可能中断清理。人工停止命令应选与启动相同的后端。";
         private const string Help = @"LiteLX Windows 轻量工具
 无参数启动 GUI。LiteLX.Cli.exe 用于终端。

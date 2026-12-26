@@ -50,10 +50,25 @@
  </Window.Resources>
  <Grid Margin="18,12,18,12"><Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Height="50"/><RowDefinition Height="*"/><RowDefinition Height="30"/></Grid.RowDefinitions>
   <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><StackPanel Orientation="Horizontal" VerticalAlignment="Center"><Border Background="#5264F5" CornerRadius="12" Width="42" Height="42"><TextBlock Text="L" FontSize="25" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Margin="12,0,0,0"><TextBlock Text="LiteLX" FontSize="23" FontWeight="Bold"/><TextBlock Text="系统轻量工具" Foreground="#989CAC" FontSize="11"/></StackPanel></StackPanel><TextBlock x:Name="MachineModel" Grid.Column="1" Text="本地运行" Margin="24,0,0,0" TextAlignment="Right" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" Foreground="#969BAB" FontSize="12"/></Grid>
-  <Border Grid.Row="1" Background="#EAECF3" CornerRadius="14" Padding="4" Margin="0,2,0,12"><UniformGrid Columns="3"><RadioButton x:Name="NavLogo" Style="{StaticResource Nav}" Content="开机画面" IsChecked="True"/><RadioButton x:Name="NavMenu" Style="{StaticResource Nav}" Content="右键菜单"/><RadioButton x:Name="NavFan" Style="{StaticResource Nav}" Content="风扇除尘"/></UniformGrid></Border>
+  <Border x:Name="Navigation" Grid.Row="1" Background="#EAECF3" CornerRadius="14" Padding="4" Margin="0,2,0,12"><UniformGrid Columns="3"><RadioButton x:Name="NavLogo" Style="{StaticResource Nav}" Content="开机画面" IsChecked="True"/><RadioButton x:Name="NavMenu" Style="{StaticResource Nav}" Content="右键菜单"/><RadioButton x:Name="NavFan" Style="{StaticResource Nav}" Content="风扇除尘"/></UniformGrid></Border>
   <Grid Grid.Row="2">
    <Border x:Name="LogoPage" Background="White" CornerRadius="14" Padding="20,18,20,0"><Grid><Grid.RowDefinitions><RowDefinition Height="35"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="52"/></Grid.RowDefinitions><TextBlock Text="开机画面定制" FontSize="18" FontWeight="SemiBold"/>
-    <Grid Grid.Row="1" Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="22"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions><Border Background="Black" MaxHeight="180" VerticalAlignment="Stretch"><Image x:Name="LogoPreview" Stretch="Uniform"/></Border><StackPanel Grid.Column="2"><TextBlock Text="最大支持分辨率" FontSize="14"/><TextBlock Text="2560 × 1600" Foreground="#858A9B" Margin="0,5,0,10"/><TextBlock Text="支持图片格式" FontSize="14"/><TextBlock Text="*.bmp" Foreground="#858A9B" Margin="0,5,0,10"/><Button x:Name="UploadLogo" Content="自定义添加" HorizontalAlignment="Left" Padding="16,8"/></StackPanel></Grid>
+    <Grid Grid.Row="1" Margin="0,4,0,8">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="22"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+     <Border Background="Black" MaxHeight="180" VerticalAlignment="Stretch">
+      <Grid>
+       <Image x:Name="LogoPreview" Stretch="Uniform"/>
+       <TextBlock x:Name="LogoPlaceholder" Text="请选择 BMP 图片" Foreground="#CED2DC" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Grid>
+     </Border>
+     <StackPanel Grid.Column="2">
+      <TextBlock Text="最大支持分辨率" FontSize="14"/>
+      <TextBlock x:Name="LogoResolution" Text="—" Foreground="#858A9B" Margin="0,5,0,10"/>
+      <TextBlock Text="支持图片格式" FontSize="14"/>
+      <TextBlock Text="*.bmp" Foreground="#858A9B" Margin="0,5,0,10"/>
+      <Button x:Name="UploadLogo" Content="自定义添加" HorizontalAlignment="Left" Padding="16,8"/>
+     </StackPanel>
+    </Grid>
     <TextBlock x:Name="LogoNotice" Grid.Row="2" Text="保存会替换图片并写入固件，恢复默认会清理自定义图片。重启后生效。&#x0a;启动时授权一次，点击保存或恢复即可执行。" FontSize="11" Foreground="#858A9B" TextWrapping="Wrap" LineHeight="16" Margin="0,8,0,0"/>
     <Grid Grid.Row="3"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Button x:Name="RestoreLogo" Content="恢复默认画面" Background="Transparent" Padding="0,8" HorizontalAlignment="Left"/><Button x:Name="CancelLogo" Grid.Column="1" Content="取消" Padding="24,8" Margin="0,0,10,0"/><Button x:Name="SaveLogo" Grid.Column="2" Content="保存" Background="#5264F5" Foreground="White" Padding="24,8"/></Grid>
    </Grid></Border>

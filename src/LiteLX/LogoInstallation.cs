@@ -17,6 +17,15 @@ namespace LiteLX
         public int Height { get; set; }
     }
 
+    internal sealed class LogoOperationResult
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; }
+        public LogoFirmwareState State { get; set; }
+        // 图片通过本次操作目录传递，主进程清理目录前将其读入内存。
+        [ScriptIgnore] public byte[] Preview { get; set; }
+    }
+
     internal interface ILogoFirmware
     {
         LogoFirmwareState Read();
@@ -26,21 +35,50 @@ namespace LiteLX
 
     internal static class LogoInstallation
     {
+        internal const string PreviewFile = "preview.img";
+        internal const long MaxImageBytes = 52L * 1024 * 1024;
+
+        internal static void ValidateState(LogoFirmwareState state)
+        {
+            if (state == null || state.Enabled > 1 || state.Width < 1 || state.Height < 1 || state.Width > 8192 || state.Height > 8192)
+                throw new InvalidDataException("固件返回的开机画面参数无效。");
+        }
+
+        internal static void ReadCurrent(LogoFirmwareState state, Func<string> openLogoDirectory, string operationDirectory)
+        {
+            ValidateState(state);
+            // 默认画面由固件提供，无需挂载 EFI，也不能使用目录里可能残留的旧图。
+            if (state.Enabled == 0) return;
+            var images = LogoFiles(openLogoDirectory()).Where(path =>
+                String.Equals(Path.GetExtension(path), ".bmp", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase)).ToArray();
+            string expected = "mylogo_" + state.Width + "x" + state.Height;
+            var matches = images.Where(path => String.Equals(Path.GetFileNameWithoutExtension(path), expected, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (images.Length == 0) throw new FileNotFoundException(@"已启用自定义画面，但在 EFI\Lenovo\Logo 中未找到 BMP 或 PNG 图片。");
+            // 兼容仅有一张非标准命名图片的目录，多张图片时只接受唯一的分辨率匹配。
+            if (images.Length > 1 && matches.Length != 1) throw new InvalidDataException("EFI 中有多张图片，无法确定当前开机画面。");
+            using (var source = File.OpenRead(images.Length == 1 ? images[0] : matches[0]))
+            {
+                if (source.Length == 0 || source.Length > MaxImageBytes) throw new InvalidDataException("EFI 开机图片为空或超过 52 MiB。");
+                using (var output = new FileStream(Path.Combine(operationDirectory, PreviewFile), FileMode.CreateNew, FileAccess.Write))
+                    source.CopyTo(output);
+            }
+        }
+
         public static string Apply(ILogoFirmware firmware, string logoDirectory, string image, string operationDirectory)
         {
             bool restore = image == null;
             var parameters = firmware.Read();
-            if (parameters.Enabled > 1 || parameters.Width < 1 || parameters.Height < 1 || parameters.Width > 8192 || parameters.Height > 8192)
-                throw new NotSupportedException("固件返回的开机画面参数无效。");
+            ValidateState(parameters);
             string prepared = null;
             if (!restore)
             {
                 if ((parameters.Formats & 16) == 0) throw new NotSupportedException("当前固件未声明支持 BMP 图片。");
-                if (new FileInfo(image).Length > 52L * 1024 * 1024) throw new IOException("图片超过 52 MiB。");
+                if (new FileInfo(image).Length > MaxImageBytes) throw new IOException("图片超过 52 MiB。");
                 using (var input = Image.FromFile(image))
                     if (input.RawFormat.Guid != ImageFormat.Bmp.Guid) throw new InvalidDataException("请选择 BMP 图片。");
                 prepared = LogoTools.PrepareImage(image, Path.Combine(operationDirectory, "prepared"), parameters.Width, parameters.Height);
-                if (new FileInfo(prepared).Length > 52L * 1024 * 1024) throw new IOException("准备后的图片超过 52 MiB。");
+                if (new FileInfo(prepared).Length > MaxImageBytes) throw new IOException("准备后的图片超过 52 MiB。");
             }
 
             LogoFiles(logoDirectory);

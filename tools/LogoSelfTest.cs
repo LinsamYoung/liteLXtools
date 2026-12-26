@@ -104,10 +104,52 @@ internal static class LogoSelfTest
         Check(failed, "预期的失败必须返回错误");
     }
 
+    private static void TestReadCurrent()
+    {
+        using (var test = new Scenario())
+        {
+            test.Firmware.State.Enabled = 0;
+            LogoInstallation.ReadCurrent(test.Firmware.Read(), delegate { throw new Exception("默认画面不应挂载 EFI"); }, test.Operation);
+            Check(Directory.GetFiles(test.Operation).Length == 0, "默认画面不生成预览文件");
+            test.Firmware.State.Enabled = 2;
+            bool opened = false;
+            Fails(delegate { LogoInstallation.ReadCurrent(test.Firmware.Read(), delegate { opened = true; return test.Logo; }, test.Operation); });
+            Check(!opened, "固件状态无效时不挂载 EFI");
+        }
+        using (var test = new Scenario())
+        {
+            string target = Path.Combine(test.Logo, "MYLOGO_320x180.BMP");
+            File.Copy(test.Image, target);
+            LogoInstallation.ReadCurrent(test.Firmware.Read(), () => test.Logo, test.Operation);
+            LogoInstallation.VerifyFile(target, Path.Combine(test.Operation, LogoInstallation.PreviewFile));
+            Check(Directory.GetFiles(test.Logo).Length == 2 && File.ReadAllText(Path.Combine(test.Logo, "old.bmp")) == "original image", "读取不改变 EFI 目录");
+            Check(test.Firmware.Calls.SequenceEqual(new[] { "read" }), "启动读取不执行固件写入");
+        }
+        using (var test = new Scenario())
+        {
+            File.Delete(Path.Combine(test.Logo, "old.bmp"));
+            Action read = () => LogoInstallation.ReadCurrent(test.Firmware.Read(), () => test.Logo, test.Operation);
+            Fails(read);
+            string first = Path.Combine(test.Logo, "custom.png");
+            File.WriteAllBytes(first, new byte[0]);
+            Fails(read);
+            using (var bitmap = new Bitmap(32, 18)) bitmap.Save(first, ImageFormat.Png);
+            string second = Path.Combine(test.Logo, "other.bmp");
+            File.Copy(test.Image, second);
+            Fails(read);
+            Check(Directory.GetFiles(test.Operation).Length == 0, "缺图、空图或多图不明时不返回预览");
+            File.Delete(second);
+            read();
+            LogoInstallation.VerifyFile(first, Path.Combine(test.Operation, LogoInstallation.PreviewFile));
+            Check(File.Exists(first), "支持单张非标准文件名且保留原图");
+        }
+    }
+
     private static int Main()
     {
         try
         {
+            TestReadCurrent();
             using (var test = new Scenario())
             {
                 string preview = test.Run(false);
